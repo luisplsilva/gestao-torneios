@@ -2,14 +2,20 @@
 -- Módulo      : Domain
 -- Descrição   : Regras do domínio (funções puras) de um torneio eliminatório.
 --
--- Todas as funções deste módulo são puras (não fazem IO). Nesta fase, as
--- funções sobre listas são definidas por recursão explícita e pattern
--- matching, em vez de usar funções de ordem superior (que ficam para a
--- Fase 2).
+-- Todas as funções deste módulo são puras (não fazem IO).
+--
+-- Evolução da Fase 1 para a Fase 2: as funções sobre listas, que na Fase 1
+-- eram definidas por recursão explícita, foram reescritas com funções de
+-- ordem superior (@map@, @filter@, @sum@, @any@, @foldr@, ...) e composição
+-- de funções (@.@). A recursão manteve-se onde é a solução natural
+-- (fases, emparelhamentos, potências de 2).
 module Domain
   ( -- * Fases e configuração
     equipasNaFase
   , proximaFase
+  , faseAnterior
+  , ordemFase
+  , todasAsFases
   , fasesDesde
   , faseInicial
   , potenciaDeDois
@@ -19,14 +25,17 @@ module Domain
   , participa
   , golosMarcadosNoJogo
   , golosSofridosNoJogo
+  , golosDoJogo
+  , foiAPenaltis
   , vencedor
   , perdedor
   , jogoValido
-    -- * Listas de jogos (recursão)
+    -- * Listas de jogos
   , jogosDaFase
   , jogosDaEquipa
   , jogosValidos
   , contarJogos
+  , totalGolos
   , golosMarcadosEquipa
   , golosSofridosEquipa
   , contarVitorias
@@ -58,6 +67,9 @@ module Domain
   , melhorMarcadorTorneio
   ) where
 
+import Data.List (find)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
+
 import Model
 
 -- ---------------------------------------------------------------------------
@@ -77,6 +89,25 @@ proximaFase OitavosFinal = Just QuartosFinal
 proximaFase QuartosFinal = Just MeiaFinal
 proximaFase MeiaFinal    = Just Final
 proximaFase Final        = Nothing
+
+-- | A fase que vem antes (os oitavos de final não têm fase anterior).
+faseAnterior :: Fase -> Maybe Fase
+faseAnterior OitavosFinal = Nothing
+faseAnterior QuartosFinal = Just OitavosFinal
+faseAnterior MeiaFinal    = Just QuartosFinal
+faseAnterior Final        = Just MeiaFinal
+
+-- | Posição de uma fase no torneio (1 = primeira ... 4 = final). Serve para
+-- comparar fases.
+ordemFase :: Fase -> Int
+ordemFase OitavosFinal = 1
+ordemFase QuartosFinal = 2
+ordemFase MeiaFinal    = 3
+ordemFase Final        = 4
+
+-- | Todas as fases possíveis, por ordem.
+todasAsFases :: [Fase]
+todasAsFases = fasesDesde OitavosFinal
 
 -- | Todas as fases, desde uma fase até à final.
 --
@@ -142,6 +173,14 @@ golosSofridosNoJogo e jogo
   | e == equipaB jogo = golosA jogo
   | otherwise         = 0
 
+-- | Total de golos (das duas equipas) num jogo, sem contar penalidades.
+golosDoJogo :: Jogo -> Int
+golosDoJogo jogo = golosA jogo + golosB jogo
+
+-- | Indica se um jogo teve grandes penalidades registadas.
+foiAPenaltis :: Jogo -> Bool
+foiAPenaltis = isJust . penaltis
+
 -- | A equipa que passa à ronda seguinte. Se houver empate, a decisão depende
 -- da regra escolhida pelo administrador. Devolve 'Nothing' quando não é
 -- possível decidir (por exemplo, empate com a regra 'Penaltis' mas sem
@@ -191,86 +230,59 @@ penaltisValidos jogo =
     Just (pa, pb) -> pa >= 0 && pb >= 0 && golosA jogo == golosB jogo
 
 -- ---------------------------------------------------------------------------
--- Listas de jogos (recursão sobre listas)
+-- Listas de jogos (funções de ordem superior)
 -- ---------------------------------------------------------------------------
 
 -- | Jogos de uma determinada fase.
 jogosDaFase :: Fase -> [Jogo] -> [Jogo]
-jogosDaFase _ [] = []
-jogosDaFase f (j : js)
-  | fase j == f = j : jogosDaFase f js
-  | otherwise   = jogosDaFase f js
+jogosDaFase f = filter ((== f) . fase)
 
 -- | Jogos em que uma equipa participou.
 jogosDaEquipa :: IdEquipa -> [Jogo] -> [Jogo]
-jogosDaEquipa _ [] = []
-jogosDaEquipa e (j : js)
-  | participa e j = j : jogosDaEquipa e js
-  | otherwise     = jogosDaEquipa e js
+jogosDaEquipa e = filter (participa e)
 
 -- | Mantém apenas os jogos válidos.
 jogosValidos :: [Jogo] -> [Jogo]
-jogosValidos [] = []
-jogosValidos (j : js)
-  | jogoValido j = j : jogosValidos js
-  | otherwise    = jogosValidos js
+jogosValidos = filter jogoValido
 
 -- | Número de jogos em que uma equipa participou.
 contarJogos :: IdEquipa -> [Jogo] -> Int
-contarJogos _ [] = 0
-contarJogos e (j : js)
-  | participa e j = 1 + contarJogos e js
-  | otherwise     = contarJogos e js
+contarJogos e = length . jogosDaEquipa e
+
+-- | Total de golos marcados numa lista de jogos (sem contar penalidades).
+totalGolos :: [Jogo] -> Int
+totalGolos = sum . map golosDoJogo
 
 -- | Total de golos marcados por uma equipa.
 golosMarcadosEquipa :: IdEquipa -> [Jogo] -> Int
-golosMarcadosEquipa _ []       = 0
-golosMarcadosEquipa e (j : js) = golosMarcadosNoJogo e j + golosMarcadosEquipa e js
+golosMarcadosEquipa e = sum . map (golosMarcadosNoJogo e)
 
 -- | Total de golos sofridos por uma equipa.
 golosSofridosEquipa :: IdEquipa -> [Jogo] -> Int
-golosSofridosEquipa _ []       = 0
-golosSofridosEquipa e (j : js) = golosSofridosNoJogo e j + golosSofridosEquipa e js
+golosSofridosEquipa e = sum . map (golosSofridosNoJogo e)
 
 -- | Número de jogos que uma equipa ganhou.
 contarVitorias :: RegraEmpate -> IdEquipa -> [Jogo] -> Int
-contarVitorias _ _ [] = 0
-contarVitorias r e (j : js)
-  | vencedor r j == Just e = 1 + contarVitorias r e js
-  | otherwise              = contarVitorias r e js
+contarVitorias r e = length . filter ((== Just e) . vencedor r)
 
 -- | Número de jogos que uma equipa perdeu.
 contarDerrotas :: RegraEmpate -> IdEquipa -> [Jogo] -> Int
-contarDerrotas _ _ [] = 0
-contarDerrotas r e (j : js)
-  | perdedor r j == Just e = 1 + contarDerrotas r e js
-  | otherwise              = contarDerrotas r e js
+contarDerrotas r e = length . filter ((== Just e) . perdedor r)
 
 -- | Num torneio eliminatório, uma equipa fica eliminada quando perde um jogo.
 foiEliminada :: RegraEmpate -> IdEquipa -> [Jogo] -> Bool
-foiEliminada _ _ [] = False
-foiEliminada r e (j : js)
-  | perdedor r j == Just e = True
-  | otherwise              = foiEliminada r e js
+foiEliminada r e = any ((== Just e) . perdedor r)
 
 -- | Equipas que venceram os jogos de uma fase (por ordem dos jogos).
--- São elas que jogam a fase seguinte.
+-- São elas que jogam a fase seguinte. Os jogos que não se conseguem decidir
+-- são ignorados.
 vencedoresDaFase :: RegraEmpate -> Fase -> [Jogo] -> [IdEquipa]
-vencedoresDaFase _ _ [] = []
-vencedoresDaFase r f (j : js)
-  | fase j == f =
-      case vencedor r j of
-        Just v  -> v : vencedoresDaFase r f js
-        Nothing -> vencedoresDaFase r f js
-  | otherwise = vencedoresDaFase r f js
+vencedoresDaFase r f = mapMaybe (vencedor r) . jogosDaFase f
 
 -- | O campeão é o vencedor da final. 'Nothing' se a final ainda não foi
 -- jogada (ou não se consegue decidir).
 campeao :: RegraEmpate -> [Jogo] -> Maybe IdEquipa
-campeao _ [] = Nothing
-campeao r (j : js)
-  | fase j == Final = vencedor r j
-  | otherwise       = campeao r js
+campeao r = listToMaybe . mapMaybe (vencedor r) . jogosDaFase Final
 
 -- ---------------------------------------------------------------------------
 -- Estatísticas de equipa
@@ -289,9 +301,7 @@ estatisticasEquipa r e js = EstatisticasEquipa
 
 -- | Estatísticas de todas as equipas (uma linha por equipa).
 tabelaEstatisticas :: RegraEmpate -> [Equipa] -> [Jogo] -> [EstatisticasEquipa]
-tabelaEstatisticas _ [] _        = []
-tabelaEstatisticas r (e : es) js =
-  estatisticasEquipa r (idEquipa e) js : tabelaEstatisticas r es js
+tabelaEstatisticas r es js = map (\e -> estatisticasEquipa r e js) (idsDasEquipas es)
 
 -- ---------------------------------------------------------------------------
 -- Emparelhamentos (chaveamento)
@@ -319,18 +329,17 @@ emparelharSeeds (x : xs) = (x, last xs) : emparelharSeeds (init xs)
 
 -- | Ids de uma lista de equipas, pela mesma ordem.
 idsDasEquipas :: [Equipa] -> [IdEquipa]
-idsDasEquipas []       = []
-idsDasEquipas (e : es) = idEquipa e : idsDasEquipas es
+idsDasEquipas = map idEquipa
 
 -- | Jogos da primeira ronda. As equipas têm de estar ordenadas por seed
 -- (o id mais baixo primeiro).
 primeiraRonda :: [Equipa] -> [(IdEquipa, IdEquipa)]
-primeiraRonda es = emparelharSeeds (idsDasEquipas es)
+primeiraRonda = emparelharSeeds . idsDasEquipas
 
 -- | Jogos da ronda seguinte: os vencedores de uma fase, emparelhados dois a
 -- dois pela ordem em que os jogos foram feitos.
 proximaRonda :: RegraEmpate -> Fase -> [Jogo] -> [(IdEquipa, IdEquipa)]
-proximaRonda r f js = emparelhar (vencedoresDaFase r f js)
+proximaRonda r f = emparelhar . vencedoresDaFase r f
 
 -- ---------------------------------------------------------------------------
 -- Pesquisa
@@ -338,17 +347,11 @@ proximaRonda r f js = emparelhar (vencedoresDaFase r f js)
 
 -- | Procura uma equipa pelo seu id.
 procurarEquipaPorId :: IdEquipa -> [Equipa] -> Maybe Equipa
-procurarEquipaPorId _ [] = Nothing
-procurarEquipaPorId i (e : es)
-  | idEquipa e == i = Just e
-  | otherwise       = procurarEquipaPorId i es
+procurarEquipaPorId i = find ((== i) . idEquipa)
 
 -- | Procura uma equipa pelo seu nome (comparação exata).
 procurarEquipaPorNome :: String -> [Equipa] -> Maybe Equipa
-procurarEquipaPorNome _ [] = Nothing
-procurarEquipaPorNome nome (e : es)
-  | nomeEquipa e == nome = Just e
-  | otherwise            = procurarEquipaPorNome nome es
+procurarEquipaPorNome nome = find ((== nome) . nomeEquipa)
 
 -- | Nome de uma equipa a partir do seu id.
 nomeDaEquipa :: IdEquipa -> [Equipa] -> String
@@ -359,18 +362,7 @@ nomeDaEquipa i es =
 
 -- | Procura um jogador pelo nome, em todas as equipas.
 procurarJogador :: String -> [Equipa] -> Maybe Jogador
-procurarJogador _ [] = Nothing
-procurarJogador nome (e : es) =
-  case procurarNoPlantel nome (plantel e) of
-    Just jogador -> Just jogador
-    Nothing      -> procurarJogador nome es
-
--- | Auxiliar de 'procurarJogador': procura num plantel.
-procurarNoPlantel :: String -> [Jogador] -> Maybe Jogador
-procurarNoPlantel _ [] = Nothing
-procurarNoPlantel nome (j : js)
-  | nomeJogador j == nome = Just j
-  | otherwise             = procurarNoPlantel nome js
+procurarJogador nome = find ((== nome) . nomeJogador) . concatMap plantel
 
 -- ---------------------------------------------------------------------------
 -- Estatísticas individuais
@@ -378,30 +370,23 @@ procurarNoPlantel nome (j : js)
 
 -- | Soma dos golos dos jogadores de um plantel.
 golosPlantel :: [Jogador] -> Int
-golosPlantel []       = 0
-golosPlantel (j : js) = golosJogador j + golosPlantel js
+golosPlantel = sum . map golosJogador
 
 -- | Soma das assistências dos jogadores de um plantel.
 assistenciasPlantel :: [Jogador] -> Int
-assistenciasPlantel []       = 0
-assistenciasPlantel (j : js) = assistenciasJogador j + assistenciasPlantel js
+assistenciasPlantel = sum . map assistenciasJogador
 
 -- | Soma dos cartões (amarelos e vermelhos) dos jogadores de um plantel.
 cartoesPlantel :: [Jogador] -> Int
-cartoesPlantel [] = 0
-cartoesPlantel (j : js) =
-  amarelosJogador j + vermelhosJogador j + cartoesPlantel js
+cartoesPlantel = sum . map (\j -> amarelosJogador j + vermelhosJogador j)
 
 -- | Golos marcados pelos jogadores de uma equipa.
 golosEquipa :: Equipa -> Int
-golosEquipa equipa = golosPlantel (plantel equipa)
+golosEquipa = golosPlantel . plantel
 
 -- | Número de jogadores de um plantel que jogam numa dada posição.
 contarPorPosicao :: Posicao -> [Jogador] -> Int
-contarPorPosicao _ [] = 0
-contarPorPosicao p (j : js)
-  | posicaoJogador j == p = 1 + contarPorPosicao p js
-  | otherwise             = contarPorPosicao p js
+contarPorPosicao p = length . filter ((== p) . posicaoJogador)
 
 -- | Escolhe o jogador com mais golos entre dois (ou o que existir).
 -- Em caso de empate fica o primeiro.
@@ -413,12 +398,10 @@ melhorDe (Just a) (Just b)
   | otherwise                       = Just a
 
 -- | Melhor marcador de um plantel ('Nothing' se estiver vazio).
+-- Em caso de empate fica o primeiro da lista.
 melhorMarcador :: [Jogador] -> Maybe Jogador
-melhorMarcador []       = Nothing
-melhorMarcador (j : js) = melhorDe (Just j) (melhorMarcador js)
+melhorMarcador = foldr (melhorDe . Just) Nothing
 
 -- | Melhor marcador de todo o torneio.
 melhorMarcadorTorneio :: [Equipa] -> Maybe Jogador
-melhorMarcadorTorneio []       = Nothing
-melhorMarcadorTorneio (e : es) =
-  melhorDe (melhorMarcador (plantel e)) (melhorMarcadorTorneio es)
+melhorMarcadorTorneio = foldr (melhorDe . melhorMarcador . plantel) Nothing

@@ -7,6 +7,9 @@
 -- os ids das duas equipas ('IdEquipa'), e não as equipas inteiras.
 -- O id de uma equipa serve também de "seed" (cabeça de série): a equipa 1 é
 -- a melhor cabeça de série.
+--
+-- Na Fase 2 acrescentaram-se 'ErroTorneio' (erros de validação),
+-- 'ResultadoNoTorneio' e 'ResumoTorneio' (estatísticas do torneio).
 module Model
   ( IdEquipa
   , Posicao (..)
@@ -18,6 +21,9 @@ module Model
   , Jogo (..)
   , EstatisticasEquipa (..)
   , Torneio (..)
+  , ErroTorneio (..)
+  , ResultadoNoTorneio (..)
+  , ResumoTorneio (..)
   ) where
 
 -- | Identificador único de uma equipa (também é o seu seed).
@@ -33,14 +39,14 @@ data Posicao
 
 -- | Um jogador, com as suas estatísticas individuais no torneio.
 data Jogador = Jogador
-  { nomeJogador        :: String
-  , numeroCamisola     :: Int
-  , posicaoJogador     :: Posicao
-  , golosJogador       :: Int
+  { nomeJogador         :: String
+  , numeroCamisola      :: Int
+  , posicaoJogador      :: Posicao
+  , golosJogador        :: Int
   , assistenciasJogador :: Int
-  , amarelosJogador    :: Int
-  , vermelhosJogador   :: Int
-  , jogosJogador       :: Int
+  , amarelosJogador     :: Int
+  , vermelhosJogador    :: Int
+  , jogosJogador        :: Int
   } deriving (Show, Eq)
 
 -- | Uma equipa, com o respetivo plantel.
@@ -101,4 +107,41 @@ data Torneio = Torneio
   , configuracao     :: Configuracao
   , equipasTorneio   :: [Equipa]
   , jogosTorneio     :: [Jogo]
+  } deriving (Show, Eq)
+
+-- | Erros que podem surgir ao validar jogos e torneios (Fase 2).
+-- Usam-se com 'Either': @Left erro@ quando algo está mal, @Right valor@
+-- quando está tudo bem.
+data ErroTorneio
+  = GolosNegativos
+  | EquipaContraSiPropria IdEquipa
+  | EquipaInexistente IdEquipa
+  | PenaltisInvalidos
+  | EmpateSemDecisao
+  | FaseInvalida Fase
+  | EquipaNaoApurada IdEquipa Fase
+  | EquipaJaJogouNaFase IdEquipa Fase
+  | ConfiguracaoInvalida
+  | NumeroEquipasIncorreto Int Int   -- ^ esperado e obtido
+  | FaseIncompleta Fase
+  | TorneioTerminado
+  deriving (Show, Eq)
+
+-- | Como terminou (ou está) a participação de uma equipa no torneio.
+data ResultadoNoTorneio
+  = Campeao
+  | EliminadaEm Fase
+  | EmCompeticao
+  | NaoJogou
+  deriving (Show, Eq)
+
+-- | Resumo estatístico de um torneio.
+data ResumoTorneio = ResumoTorneio
+  { rtJogos          :: Int
+  , rtGolos          :: Int
+  , rtMediaGolos     :: Maybe Double   -- ^ 'Nothing' se ainda não há jogos
+  , rtJogosAPenaltis :: Int
+  , rtMaiorGoleada   :: Maybe Jogo
+  , rtCampeao        :: Maybe IdEquipa
+  , rtMelhorMarcador :: Maybe Jogador
   } deriving (Show, Eq)
